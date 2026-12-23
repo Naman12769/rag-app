@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>Evidence RAG</title>
+
+    <!-- ==================== CSS ==================== -->
+
+    <style>
+        body {
+            font: 16px system-ui;
+            background: #f3f5f8;
+            color: #172435;
+            max-width: 900px;
+            margin: 40px auto;
+            padding: 0 18px;
+        }
+
+        section {
+            background: white;
+            padding: 24px;
+            margin: 18px 0;
+            border-radius: 12px;
+            border: 1px solid #ddd;
+        }
+
+        textarea,
+        input {
+            box-sizing: border-box;
+            width: 100%;
+            padding: 12px;
+            margin: 8px 0;
+            border: 1px solid #aab4c0;
+            border-radius: 6px;
+            font: inherit;
+        }
+
+        button {
+            background: #125b65;
+            color: white;
+            border: 0;
+            padding: 12px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+        }
+
+        pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            font: inherit;
+        }
+
+        details {
+            margin: 12px 0;
+            border-top: 1px solid #ddd;
+            padding-top: 12px;
+        }
+
+        small {
+            color: #536477;
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- ==================== HEADER ==================== -->
+
+    <h1>Evidence RAG</h1>
+
+    <p>Ask questions about your own documents.</p>
+
+
+    <!-- ==================== DOCUMENT INGESTION ==================== -->
+
+    <section>
+
+        <h2>1. Add knowledge</h2>
+
+        <!-- File upload -->
+
+        <input
+            type="file"
+            id="file"
+            accept=".txt,.md,.csv"
+        >
+
+        <!-- Paste text manually -->
+
+        <textarea
+            id="text"
+            rows="7"
+            placeholder="Paste text here"
+        ></textarea>
+
+        <!-- Index document button -->
+
+        <button id="add">
+            Index document
+        </button>
+
+        <!-- Display ingestion status -->
+
+        <p id="status" role="status"></p>
+
+    </section>
+
+
+    <!-- ==================== QUESTION ANSWERING ==================== -->
+
+    <section>
+
+        <h2>2. Ask a question</h2>
+
+        <!-- User query -->
+
+        <input
+            id="question"
+            placeholder="What does the document say?"
+        >
+
+        <!-- Submit question -->
+
+        <button id="ask">
+            Retrieve and answer
+        </button>
+
+        <!-- Request time, tokens and cost -->
+
+        <p id="metrics" role="status"></p>
+
+
+        <!-- LLM generated answer -->
+
+        <h3>Answer</h3>
+
+        <pre id="answer"></pre>
+
+
+        <!-- Citation sources -->
+
+        <h3>Sources</h3>
+
+        <div id="sources"></div>
+
+
+        <!-- MMR retrieved chunks -->
+
+        <details open>
+
+            <summary>
+                Retrieved chunks (MMR)
+            </summary>
+
+            <div id="retrieved"></div>
+
+        </details>
+
+
+        <!-- Cohere reranked chunks -->
+
+        <details open>
+
+            <summary>
+                Reranked chunks
+            </summary>
+
+            <div id="reranked"></div>
+
+        </details>
+
+    </section>
+
+
+    <!-- ==================== JAVASCRIPT ==================== -->
+
+    <script>
+
+        // --------------------------------------------------
+        // 1. Helper function to access HTML elements
+        // --------------------------------------------------
+
+        const $ = id => document.getElementById(id);
+
+
+        // --------------------------------------------------
+        // 2. Create or retrieve a unique Pinecone namespace
+        // --------------------------------------------------
+
+        let namespace = localStorage.getItem('rag-workspace');
+
+        if (!namespace) {
+
+            namespace = crypto.randomUUID();
+
+            localStorage.setItem(
+                'rag-workspace',
+                namespace
+            );
+        }
+
+
+        // --------------------------------------------------
+        // 3. Helper function for FastAPI POST requests
+        // --------------------------------------------------
+
+        async function post(path, data) {
+
+            const response = await fetch('/api/' + path, {
+
+                method: 'POST',
+
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+
+                body: JSON.stringify({
+                    ...data,
+                    namespace
+                })
+            });
+
+
+            // Handle unsuccessful API requests
+
+            if (!response.ok) {
+
+                throw Error(
+                    'Request failed (' +
+                    response.status +
+                    '). Check provider configuration or limits.'
+                );
+            }
+
+
+            // Convert API response into JavaScript object
+
+            return response.json();
+        }
+
+
+        // --------------------------------------------------
+        // 4. Read uploaded file
+        // --------------------------------------------------
+
+        $('file').onchange = async () => {
+
+            try {
+
+                const file = $('file').files[0];
+
+                const fileText = await file.text();
+
+                $('text').value = fileText;
+
+            } catch (error) {
+
+                $('status').textContent = error.message;
+            }
+        };
+
+
+        // --------------------------------------------------
+        // 5. Index document into Pinecone
+        // --------------------------------------------------
+
+        $('add').onclick = async () => {
+
+            // Disable button while indexing
+
+            $('add').disabled = true;
+
+            $('status').textContent = 'Indexing…';
+
+
+            try {
+
+                // Send document to FastAPI ingestion endpoint
+
+                const response = await post('ingest', {
+
+                    text: $('text').value,
+
+                    source:
+                        $('file').files[0]?.name ||
+                        'Pasted text'
+                });
+
+
+                // Display successful ingestion message
+
+                $('status').textContent =
+                    `Indexed ${response.chunks} chunks ` +
+                    `in ${response.seconds}s. ` +
+                    `Index visibility may take a few seconds.`;
+
+            } catch (error) {
+
+                $('status').textContent = error.message;
+
+            } finally {
+
+                // Enable button again
+
+                $('add').disabled = false;
+            }
+        };
+
+
+        // --------------------------------------------------
+        // 6. Display retrieved chunks and citations
+        // --------------------------------------------------
+
+        function show(id, rows) {
+
+            // Remove previously displayed chunks
+
+            $(id).replaceChildren();
+
+
+            // Iterate over every retrieved document
+
+            for (const row of rows) {
+
+                const details = document.createElement('details');
+
+                const summary = document.createElement('summary');
+
+                const paragraph = document.createElement('pre');
+
+
+                // Generate citation label
+
+                const citation = row.citation
+                    ? '[' + row.citation + '] '
+                    : '';
+
+
+                // Use reranker score if available,
+                // otherwise use retrieval score
+
+                const score = (
+                    row.rerank_score ?? row.score
+                ).toFixed(3);
+
+
+                // Display document metadata
+
+                summary.textContent =
+                    `${citation}${row.source} ` +
+                    `· chunk ${row.chunk} ` +
+                    `· score ${score}`;
+
+
+                // Display actual chunk content
+
+                paragraph.textContent = row.text;
+
+
+                // Add summary and content to details element
+
+                details.append(summary, paragraph);
+
+
+                // Add details element to the frontend
+
+                $(id).append(details);
+            }
+        }
+
+
+        // --------------------------------------------------
+        // 7. Submit user question to RAG pipeline
+        // --------------------------------------------------
+
+        $('ask').onclick = async () => {
+
+            // Disable button during request
+
+            $('ask').disabled = true;
+
+            $('metrics').textContent = 'Retrieving…';
+
+
+            // Clear previous answer
+
+            $('answer').textContent = '';
+
+
+            // Clear previous retrieved chunks and citations
+
+            for (const id of [
+                'sources',
+                'retrieved',
+                'reranked'
+            ]) {
+
+                $(id).replaceChildren();
+            }
+
+
+            try {
+
+                // Send user question to FastAPI
+
+                const response = await post('query', {
+
+                    question: $('question').value
+                });
+
+
+                // ------------------------------------------
+                // Display LLM generated answer
+                // ------------------------------------------
+
+                $('answer').textContent = response.answer;
+
+
+                // ------------------------------------------
+                // Display timing, token usage and cost
+                // ------------------------------------------
+
+                $('metrics').textContent =
+
+                    `${response.seconds}s | ` +
+
+                    `Input ${response.input_tokens} | ` +
+
+                    `Output ${response.output_tokens} | ` +
+
+                    `Thinking ${response.thinking_tokens} | ` +
+
+                    `LLM estimate $${response.estimated_usd.toFixed(6)}`;
+
+
+                // ------------------------------------------
+                // Display MMR retrieved chunks
+                // ------------------------------------------
+
+                show(
+                    'retrieved',
+                    response.retrieved
+                );
+
+
+                // ------------------------------------------
+                // Display Cohere reranked chunks
+                // ------------------------------------------
+
+                show(
+                    'reranked',
+                    response.reranked
+                );
+
+
+                // ------------------------------------------
+                // Filter chunks cited in the final answer
+                // ------------------------------------------
+
+                const citedChunks = response.reranked.filter(
+
+                    chunk => response.answer.includes(
+                        '[' + chunk.citation + ']'
+                    )
+                );
+
+
+                // Display only cited sources
+
+                show(
+                    'sources',
+                    citedChunks
+                );
+
+
+            } catch (error) {
+
+                $('metrics').textContent = error.message;
+
+            } finally {
+
+                // Enable question button again
+
+                $('ask').disabled = false;
+            }
+        };
+
+    </script>
+
+</body>
+
+</html>

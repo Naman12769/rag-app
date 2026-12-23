@@ -1,0 +1,7 @@
+[{"source":"refund","text":"Refunds are available within 30 days of purchase.",
+"question":"What is the refund window?",
+"answer":"30 days"},
+{"source":"shipping","text":"Standard shipping takes 5 business days.","question":"How long does standard shipping take?","answer":"5 business days"},
+{"source":"support","text":"Support is available Monday through Friday.","question":"Which days is support available?","answer":"Monday through Friday"},
+{"source":"warranty","text":"The warranty lasts two years.","question":"How long is the warranty?","answer":"two years"},
+{"source":"payment","text":"Customers can pay by credit card or bank transfer.","question":"What payment methods are accepted?","answer":"credit card or bank transfer"}]
