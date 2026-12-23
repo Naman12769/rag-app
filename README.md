@@ -8,9 +8,9 @@ The application combines vector similarity search, Maximal Marginal Relevance (M
 
 ## 2. Project Links
 
-- Live Application: https://rag-app.vercel.app
+- Live Application: https://rag-app-o8ck.vercel.app/
 - GitHub Repository: https://github.com/Naman12769/rag-app
-- Resume: YOUR_PUBLIC_RESUME_LINK
+- Resume: https://drive.google.com/file/d/17NegHLIYcb47B0_hCSX7r7loHZeVkCgA/view?usp=sharing
 
 ## 3. Features
 
