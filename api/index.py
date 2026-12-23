@@ -696,7 +696,11 @@ def query(request: Query):
 
             system_instruction=system_instruction,
 
-            temperature=0
+            temperature=0,
+
+            thinking_config=types.ThinkingConfig(
+            thinking_level="HIGH"
+        )
         )
     )
 
@@ -746,7 +750,8 @@ def query(request: Query):
             "Insufficient evidence in the uploaded documents."
         )
 
-
+    # print(response)
+    # print(response.usage_metadata)
     # ------------------------------------------------------
     # STEP 16: Return final response to frontend
     # ------------------------------------------------------
@@ -759,3 +764,10 @@ def query(request: Query):
 
         usage=response.usage_metadata
     )
+
+request_query={
+    "question":"what is rag",
+    "namespace":"4c85e1db-5370-4ada-b098-27bd1da514b1"
+}
+
+query(Query(**request_query))
